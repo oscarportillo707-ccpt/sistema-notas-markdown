@@ -3,28 +3,46 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sistema de Notas Markdown - Fase 4</title>
-    <link rel="stylesheet" href="styles.css" />
+    <title>Sistema de Notas Markdown</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <!-- Rutas relativas a la raíz: index.html está fuera de /src -->
+    <link rel="stylesheet" href="src/styles.css" />
   </head>
   <body>
+    <!-- Fondo animado -->
+    <div class="bg-animated" aria-hidden="true">
+      <span class="blob blob-1"></span>
+      <span class="blob blob-2"></span>
+      <span class="blob blob-3"></span>
+      <span class="blob blob-4"></span>
+      <span class="bg-grid"></span>
+    </div>
+
     <div class="container">
-      <header>
-        <h1>Sistema de Notas Markdown</h1>
-        <div id="message-container" class="message"></div>
+      <header class="app-header">
+        <h1><span class="logo-mark">M↓</span> Sistema de Notas Markdown</h1>
+        <div id="message-container" class="message" role="status" aria-live="polite"></div>
       </header>
 
       <div class="main-content">
-        <aside class="sidebar">
+        <aside class="sidebar panel">
           <div class="sidebar-header">
             <h2>Mis Notas</h2>
             <button id="new-note-button" class="btn btn-primary">Nueva Nota</button>
-            <button id="delete-note-button" class="btn btn-danger">Eliminar</button>
-            <button id="export-notes-button" class="btn btn-secondary">Exportar</button>
+            <div class="btn-row">
+              <button id="delete-note-button" class="btn btn-danger">Eliminar</button>
+              <button id="export-notes-button" class="btn btn-secondary">Exportar</button>
+            </div>
           </div>
           <div id="note-list" class="note-list"></div>
         </aside>
 
-        <main class="editor-section" id="editor-section" style="display: none">
+        <main class="editor-section panel" id="editor-section" style="display: none">
           <div class="editor-header">
             <h2>Editor</h2>
             <div class="editor-actions">
@@ -38,7 +56,7 @@
           ></textarea>
         </main>
 
-        <section class="preview-section" id="preview-section" style="display: none">
+        <section class="preview-section panel" id="preview-section" style="display: none">
           <div class="preview-header">
             <h2>Preview</h2>
           </div>
@@ -46,7 +64,8 @@
         </section>
       </div>
     </div>
+
     <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.0.0/dist/markdown-it.min.js"></script>
-    <script type="module" src="app.js"></script>
+    <script src="src/app.js"></script>
   </body>
 </html>

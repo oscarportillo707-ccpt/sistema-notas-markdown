@@ -156,10 +156,15 @@ function loadFromStorage() {
   }
 
   let notes = [];
-  const parsedNotes = JSON.parse(notesJSON);
 
-  if (Array.isArray(parsedNotes)) {
-    notes = parsedNotes;
+  try {
+    const parsedNotes = JSON.parse(notesJSON);
+
+    if (Array.isArray(parsedNotes)) {
+      notes = parsedNotes;
+    }
+  } catch (error) {
+    console.error('Datos corruptos en localStorage, se ignoran:', error);
   }
 
   return notes;
@@ -397,12 +402,57 @@ function hideEditorAndPreview() {
   previewSection.style.display = 'none';
 }
 
+// --------------------------------------------
+// UTILIDADES DE ANIMACIÓN
+// --------------------------------------------
+
+/**
+ * Indica si el usuario prefiere reducir el movimiento
+ * @returns {boolean}
+ */
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Agrega una clase de animación y la quita al terminar,
+ * reiniciando la animación si ya estaba activa
+ * @param {HTMLElement} element - Elemento a animar
+ * @param {string} className - Clase CSS con la animación
+ * @param {number} duration - Duración en ms antes de quitar la clase
+ */
+function triggerAnimation(element, className, duration) {
+  if (element === null || element === undefined) {
+    return;
+  }
+
+  element.classList.remove(className);
+  // Forzar reflow para que la animación se reinicie
+  void element.offsetWidth;
+  element.classList.add(className);
+
+  setTimeout(() => {
+    element.classList.remove(className);
+  }, duration);
+}
+
+/**
+ * Destello del fondo animado
+ * @param {'success'|'danger'} type - Tipo de destello
+ */
+function flashBackground(type) {
+  triggerAnimation(document.body, 'flash-' + type, 1200);
+}
+
 /**
  * Renderiza la lista de notas en el DOM
  * @param {Array} notes - Array de notas a renderizar
+ * @param {Object} [options] - Opciones de render
+ * @param {boolean} [options.stagger] - Animar la entrada escalonada de las notas
  */
-function renderNoteList(notes) {
+function renderNoteList(notes, options) {
   const noteListContainer = document.querySelector('#note-list');
+  const stagger = options !== undefined && options.stagger === true;
 
   noteListContainer.innerHTML = '';
 
@@ -414,13 +464,18 @@ function renderNoteList(notes) {
     return;
   }
 
-  notes.forEach(function (note) {
+  notes.forEach(function (note, index) {
     const noteItem = document.createElement('div');
     noteItem.className = 'note-item';
     noteItem.dataset.id = note.id;
 
     if (currentNoteId === note.id) {
-      noteItem.className = 'note-item active';
+      noteItem.classList.add('active');
+    }
+
+    if (stagger) {
+      noteItem.classList.add('enter');
+      noteItem.style.setProperty('--i', index);
     }
 
     const noteTitle = document.createElement('h3');
@@ -530,8 +585,14 @@ function renderPreview(content) {
  * @param {string} message - Mensaje a mostrar
  * @param {boolean} isError - true si es error, false si es éxito
  */
+let messageTimeoutId = null;
+
 function showMessage(message, isError) {
   const messageContainer = document.querySelector('#message-container');
+
+  // Reinicia la animación del toast si ya había un mensaje visible
+  messageContainer.className = 'message';
+  void messageContainer.offsetWidth;
 
   messageContainer.textContent = message;
 
@@ -541,10 +602,54 @@ function showMessage(message, isError) {
     messageContainer.className = 'message success';
   }
 
-  setTimeout(() => {
+  // Evita que un timeout anterior borre el mensaje nuevo
+  if (messageTimeoutId !== null) {
+    clearTimeout(messageTimeoutId);
+  }
+
+  messageTimeoutId = setTimeout(() => {
     messageContainer.textContent = '';
     messageContainer.className = 'message';
+    messageTimeoutId = null;
   }, 3000);
+}
+
+/**
+ * Descarga todas las notas como archivo JSON
+ * @param {Object} store - Store de notas
+ */
+function exportNotes(store) {
+  const notes = store.getAllNotes();
+
+  if (notes.length === 0) {
+    showMessage('No hay notas para exportar', true);
+    return;
+  }
+
+  const json = JSON.stringify(notes, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'notas-markdown.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+
+  showMessage('Notas exportadas (' + notes.length + ')', false);
+}
+
+/**
+ * Marca visualmente una nota recién guardada en la lista
+ * @param {number} noteId - ID de la nota guardada
+ */
+function highlightSavedNote(noteId) {
+  const noteItem = document.querySelector('.note-item[data-id="' + noteId + '"]');
+  triggerAnimation(noteItem, 'just-saved', 1100);
+  triggerAnimation(document.querySelector('#editor-section'), 'saved-flash', 1000);
+  flashBackground('success');
 }
 
 /**
@@ -569,27 +674,26 @@ function initializeEventLIsteners(store) {
       return;
     }
 
-    if (currentNoteId != null) {
+    if (currentNoteId !== null) {
       const result = store.updateNote(currentNoteId, { content: content });
 
       if (result.success === true) {
-        showMessage('Nota actiualizada Exitosamente', false);
+        showMessage('Nota actualizada exitosamente', false);
         const notes = store.getNotesOrderedByDate();
         renderNoteList(notes);
+        highlightSavedNote(currentNoteId);
       } else {
         showMessage(result.message, true);
       }
     } else {
-      const paragraph = document.createElement('p');
-      paragraph.textContent = line;
-      previewContainer.append(paragraph);
       const result = store.addNote(content);
 
       if (result.success === true) {
         showMessage('Nota creada exitosamente', false);
-        currentNoteId = result?.note?.id;
+        currentNoteId = result.note.id;
         const notes = store.getNotesOrderedByDate();
         renderNoteList(notes);
+        highlightSavedNote(currentNoteId);
       } else {
         showMessage(result.message, true);
       }
@@ -601,15 +705,22 @@ function initializeEventLIsteners(store) {
   deleteNoteButton.addEventListener('click', () => {
     if (currentNoteId === null) {
       showMessage('No hay una nota seleccionada para eliminar', true);
+      return;
     }
 
     const confirmed = confirm('¿Estás seguro de eliminar esta nota?');
 
-    if (confirmed === true) {
-      const result = store.deleteNote(currentNoteId);
+    if (confirmed !== true) {
+      return;
+    }
+
+    const noteIdToDelete = currentNoteId;
+
+    const finishDelete = () => {
+      const result = store.deleteNote(noteIdToDelete);
 
       if (result.success === true) {
-        showMessage('Nota Eliinada exitosamente', false);
+        showMessage('Nota eliminada exitosamente', false);
         hideEditorAndPreview();
         currentNoteId = null;
         const notes = store.getNotesOrderedByDate();
@@ -617,6 +728,35 @@ function initializeEventLIsteners(store) {
       } else {
         showMessage(result.message, true);
       }
+    };
+
+    flashBackground('danger');
+
+    // Anima la tarjeta saliendo antes de quitarla del DOM
+    const noteItem = document.querySelector('.note-item[data-id="' + noteIdToDelete + '"]');
+
+    if (noteItem !== null && !prefersReducedMotion()) {
+      noteItem.classList.add('removing');
+      setTimeout(finishDelete, 500);
+    } else {
+      finishDelete();
+    }
+  });
+
+  const exportNotesButton = document.querySelector('#export-notes-button');
+
+  exportNotesButton.addEventListener('click', () => {
+    exportNotes(store);
+  });
+
+  // Atajo de teclado: Ctrl+S / Cmd+S para guardar
+  document.addEventListener('keydown', (event) => {
+    const isSaveShortcut = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's';
+    const editorVisible = document.querySelector('#editor-section').style.display !== 'none';
+
+    if (isSaveShortcut && editorVisible) {
+      event.preventDefault();
+      saveNoteButton.click();
     }
   });
 
@@ -635,10 +775,15 @@ function initializeEventLIsteners(store) {
       const noteId = Number(noteItem.dataset.id);
       const note = store.getNoteById(noteId);
 
-      if (note != null) {
+      if (note !== null) {
         renderEditor(note);
-        const notes = store.getNotesOrderedByDate();
-        renderNoteList(notes);
+
+        // Solo cambia la clase activa (sin volver a renderizar la lista)
+        const previousActive = noteListContainer.querySelector('.note-item.active');
+        if (previousActive !== null) {
+          previousActive.classList.remove('active');
+        }
+        noteItem.classList.add('active');
       }
     }
   });
@@ -650,7 +795,7 @@ function initializeEventLIsteners(store) {
 function initialzeApp() {
   const store = createPersistentNotesStore();
   const notes = store.getNotesOrderedByDate();
-  renderNoteList(notes);
+  renderNoteList(notes, { stagger: true });
 
   hideEditorAndPreview();
 
